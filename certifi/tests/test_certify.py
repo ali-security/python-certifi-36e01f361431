@@ -1,7 +1,27 @@
+import hashlib
 import os
+import re
+import ssl
 import unittest
 
 import certifi
+
+
+# SHA-256 fingerprints of the e-Tugra root certificates, which Mozilla
+# distrusted after the security issues reported in e-Tugra's systems.
+# See CVE-2023-37920 / GHSA-xqr8-7jwr-rhp7.
+DISTRUSTED_E_TUGRA_ROOTS = {
+    # E-Tugra Certification Authority
+    "b0bfd52bb0d7d9bd92bf5d4dc13da255c02c542f378365ea893911f55e55f23c",
+    # E-Tugra Global Root CA RSA v3
+    "ef66b0b10a3cdb9f2e3648c76bd2af18ead2bfe6f117655e28c4060da1a3f4c2",
+    # E-Tugra Global Root CA ECC v3
+    "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13",
+}
+
+PEM_CERT_RE = re.compile(
+    r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
+)
 
 
 class TestCertifi(unittest.TestCase):
@@ -16,3 +36,21 @@ class TestCertifi(unittest.TestCase):
         assert os.path.exists(
             os.path.join(os.path.dirname(certifi.__file__), 'py.typed')
         )
+
+    def test_e_tugra_roots_not_trusted(self) -> None:
+        pems = PEM_CERT_RE.findall(certifi.contents())
+        assert pems
+        fingerprints = {
+            hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+            for pem in pems
+        }
+        assert not fingerprints & DISTRUSTED_E_TUGRA_ROOTS
+
+    def test_e_tugra_roots_not_loaded_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        loaded = {
+            hashlib.sha256(der).hexdigest()
+            for der in context.get_ca_certs(binary_form=True)
+        }
+        assert loaded
+        assert not loaded & DISTRUSTED_E_TUGRA_ROOTS
