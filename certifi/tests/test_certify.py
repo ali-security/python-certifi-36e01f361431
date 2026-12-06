@@ -27,6 +27,13 @@ DISTRUSTED_GLOBALTRUST_ROOTS = {
     "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
 }
 
+# SHA-256 fingerprint of the emSign ECC Root CA - G3 root certificate, which
+# Mozilla removed from its root store. See CVE-2026-144304.
+DISTRUSTED_EMSIGN_ROOTS = {
+    # emSign ECC Root CA - G3
+    "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b",
+}
+
 PEM_CERT_RE = re.compile(
     r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
 )
@@ -82,3 +89,23 @@ class TestCertifi(unittest.TestCase):
         }
         assert loaded
         assert not loaded & DISTRUSTED_GLOBALTRUST_ROOTS
+
+    def test_emsign_roots_not_trusted(self) -> None:
+        content = certifi.contents()
+        assert "emSign ECC Root CA - G3" not in content
+        pems = PEM_CERT_RE.findall(content)
+        assert pems
+        fingerprints = {
+            hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+            for pem in pems
+        }
+        assert not fingerprints & DISTRUSTED_EMSIGN_ROOTS
+
+    def test_emsign_roots_not_loaded_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        loaded = {
+            hashlib.sha256(der).hexdigest()
+            for der in context.get_ca_certs(binary_form=True)
+        }
+        assert loaded
+        assert not loaded & DISTRUSTED_EMSIGN_ROOTS
