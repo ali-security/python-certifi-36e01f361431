@@ -19,6 +19,14 @@ DISTRUSTED_E_TUGRA_ROOTS = {
     "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13",
 }
 
+# SHA-256 fingerprint of the GLOBALTRUST 2020 root certificate, which Mozilla
+# distrusted after compliance issues with the CA's operations.
+# See CVE-2024-39689 / GHSA-248v-346w-9cwc.
+DISTRUSTED_GLOBALTRUST_ROOTS = {
+    # GLOBALTRUST 2020
+    "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
+}
+
 PEM_CERT_RE = re.compile(
     r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", re.DOTALL
 )
@@ -54,3 +62,23 @@ class TestCertifi(unittest.TestCase):
         }
         assert loaded
         assert not loaded & DISTRUSTED_E_TUGRA_ROOTS
+
+    def test_globaltrust_roots_not_trusted(self) -> None:
+        content = certifi.contents()
+        assert "GLOBALTRUST 2020" not in content
+        pems = PEM_CERT_RE.findall(content)
+        assert pems
+        fingerprints = {
+            hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+            for pem in pems
+        }
+        assert not fingerprints & DISTRUSTED_GLOBALTRUST_ROOTS
+
+    def test_globaltrust_roots_not_loaded_by_ssl_context(self) -> None:
+        context = ssl.create_default_context(cafile=certifi.where())
+        loaded = {
+            hashlib.sha256(der).hexdigest()
+            for der in context.get_ca_certs(binary_form=True)
+        }
+        assert loaded
+        assert not loaded & DISTRUSTED_GLOBALTRUST_ROOTS
